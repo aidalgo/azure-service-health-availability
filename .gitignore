@@ -1,0 +1,22 @@
+# macOS and editor state
+.DS_Store
+._*
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Local secrets and deployment overrides
+.env
+.env.*
+!.env.example
+*.local.json
+*.parameters.local.json
+
+# Temporary files and generated exports
+*.tmp
+*.bak
+*.log
+exports/
+output/
