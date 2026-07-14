@@ -4,7 +4,7 @@
     {
       "type": 1,
       "content": {
-        "json": "# Azure Service Health & Estimated Monthly Availability\nOperational view for Azure Service Health and Resource Health. The availability matrix is an **incident-derived estimate**, not an official Microsoft contractual SLA calculation."
+        "json": "# Azure Service Health & Estimated Monthly Availability\nA focused monthly estimate based on published Azure Service Health incidents. The availability matrix is an **incident-derived estimate**, not an official Microsoft contractual SLA calculation."
       },
       "name": "title"
     },
@@ -40,35 +40,16 @@
             "defaultValue": "value::all"
           },
           {
-            "id": "6a6d620a-178a-45eb-90cc-fabc01e016ca",
+            "id": "861196f4-b78a-4d8b-9dc0-d0604e3b1643",
             "version": "KqlParameterItem/1.0",
-            "name": "EventTimeRange",
-            "label": "Event history (overview only)",
-            "type": 4,
-            "description": "Controls the Service Health overview tiles and event table only. It does not affect the monthly availability estimate or its incident-detail table.",
-            "typeSettings": {
-              "selectableValues": [
-                {
-                  "durationMs": 86400000
-                },
-                {
-                  "durationMs": 604800000
-                },
-                {
-                  "durationMs": 2592000000
-                },
-                {
-                  "durationMs": 5184000000
-                },
-                {
-                  "durationMs": 7776000000
-                }
-              ],
-              "allowCustom": true
-            },
-            "value": {
-              "durationMs": 7776000000
-            }
+            "name": "ReportMonth",
+            "label": "Report month",
+            "type": 2,
+            "description": "Previous month is the default. Current month is partial; two months ago can be incomplete near the rolling 90-day history boundary.",
+            "isRequired": true,
+            "multiSelect": false,
+            "jsonData": "[{\"value\":\"0\",\"label\":\"Current month (partial)\"},{\"value\":\"1\",\"label\":\"Previous month (complete)\",\"selected\":true},{\"value\":\"2\",\"label\":\"Two months ago (may be incomplete)\"}]",
+            "value": "1"
           }
         ],
         "style": "pills",
@@ -80,7 +61,7 @@
     {
       "type": 1,
       "content": {
-        "json": "## Estimated monthly platform availability by region\n\n> **This is an incident-derived estimate, not an official Microsoft contractual SLA calculation.** It measures published Azure platform incident time and does not measure end-to-end application availability.\n\nThe matrix shows the **current month and the previous two months**, aggregated separately by report month and region. The current month is a partial preview through the present time.\n\n### How the estimate is calculated\n\n`Estimated availability (%) = 100 \u00d7 (1 \u2212 total included incident minutes \u00f7 reporting-period minutes)`\n\n1. **Set the reporting periods.** Each completed month runs from its first minute to the first minute of the next month. The current-month preview runs from the start of the month to now.\n2. **Select incidents.** The calculation uses published Service Health events whose event type is `ServiceIssue` and whose impact type is `ServiceAvailability`, `NetworkConnectivity`, or not populated. The incident must overlap one or more of the three reporting periods.\n3. **Map service and region.** Each impacted service is mapped to Compute, SQL Database, Storage, or Web Apps, and each impacted region is matched to the normalized Azure resource location. A result is shown only when the selected subscriptions contain that resource category in that region.\n4. **Calculate incident minutes.** Each incident window is clipped independently to every month it overlaps. An unresolved incident uses the current time as its temporary end. Duplicate records for the same tracking ID, month, region, and service category are counted once.\n5. **Calculate each monthly result.** Included incident minutes are summed per report month, region, and service category, capped at the number of minutes in that monthly period, and subtracted from 100%. Overlapping incidents are summed rather than merged, so the estimate can be conservative.\n\n**Example:** A 30-day month contains 43,200 minutes. If 30 included incident minutes are published for a service in a region, the estimate is `100 \u00d7 (1 \u2212 30 \u00f7 43,200) = 99.93056%`.\n\n### How to read the matrix\n\n- `100%` means no matching published incident minutes were found for that month; it does not prove that the application had no downtime.\n- A blank cell means the selected subscriptions contain no supported resource of that category in the region.\n- Use the incident table below to validate the events included in each monthly result. Official SLA compliance depends on the service SKU, architecture, exclusions, and Microsoft SLA terms, which this workbook does not evaluate."
+        "json": "## Estimated platform availability by report month\n\n> **This is an incident-derived availability estimate, not an official Microsoft contractual SLA calculation.** It measures published Azure platform incident time and does not measure end-to-end application availability.\n\nUse **Report month** to select the current month, previous month, or two months ago. The SLA report counts only `ServiceIssue` events explicitly classified as `ServiceAvailability`. Events with an empty or different `impactType` are excluded from the estimate and remain visible in the review tables.\n\nThe current month is a partial preview through now, and the oldest option can be incomplete when early records have aged beyond the rolling 90-day Service Health window.\n\n### Calculation\n\n`Estimated availability (%) = 100 x (1 - merged incident seconds / reporting-period seconds)`\n\n1. Select `ServiceIssue` incidents classified as `ServiceAvailability`.\n2. Map each impacted service to Compute, SQL Database, Storage, or Web Apps and match each impacted region to the normalized location of a supported resource in the selected subscriptions.\n3. Clip every incident to the selected reporting period and deduplicate repeated records by tracking ID, region, and service category.\n4. Merge overlapping incident windows within each region and service category so concurrent events are counted once. Durations are calculated to millisecond precision and converted to fractional minutes for display.\n5. Subtract the merged incident duration from the exact duration of the selected reporting period.\n\n### Interpretation\n\n- `100%` means no classified `ServiceAvailability` incident matching the service mapping, region, and current inventory was counted. It does not prove that no Service Health issue or workload downtime occurred.\n- A blank cell means the selected subscriptions currently contain no supported resource in that category and region.\n- A `Partial` report covers the current month only through the time the query runs.\n- The counted-windows table contains the merged windows used by the matrix. Its minutes reconcile with the matrix, subject to displayed rounding.\n- Official SLA compliance depends on service SKU, architecture, exclusions, and Microsoft SLA terms, which this workbook does not evaluate."
       },
       "name": "availability-description"
     },
@@ -88,7 +69,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "Resources\n| where type in~ (\n    'microsoft.compute/virtualmachines',\n    'microsoft.compute/virtualmachinescalesets',\n    'microsoft.sql/servers/databases',\n    'microsoft.storage/storageaccounts',\n    'microsoft.web/sites'\n)\n| extend ServiceCategory = case(\n    type in~ ('microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets'), 'COMPUTE',\n    type =~ 'microsoft.sql/servers/databases', 'SQLDB',\n    type =~ 'microsoft.storage/storageaccounts', 'STORAGE',\n    type =~ 'microsoft.web/sites', 'WEBAPP',\n    'OTHER'\n)\n| extend RegionKey = tolower(replace_string(location, ' ', ''))\n| where isnotempty(RegionKey) and RegionKey != 'global'\n| summarize\n    HasCompute = countif(ServiceCategory == 'COMPUTE'),\n    HasSqlDb = countif(ServiceCategory == 'SQLDB'),\n    HasStorage = countif(ServiceCategory == 'STORAGE'),\n    HasWebApp = countif(ServiceCategory == 'WEBAPP')\n  by RegionKey\n| extend MonthOffset = dynamic([0, 1, 2])\n| mv-expand MonthOffset to typeof(long)\n| extend MonthStart = startofmonth(datetime_add('month', -toint(MonthOffset), now()))\n| extend PeriodEnd = iif(MonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n| extend PeriodMinutes = todouble(datetime_diff('minute', PeriodEnd, MonthStart))\n| join kind=leftouter (\n    ServiceHealthResources\n    | where type =~ 'microsoft.resourcehealth/events'\n    | extend\n        EventType = tostring(properties.EventType),\n        EventStatus = tostring(properties.Status),\n        ImpactType = tostring(properties.impactType),\n        IncidentStart = todatetime(tolong(properties.ImpactStartTime)),\n        IncidentEnd = todatetime(tolong(properties.ImpactMitigationTime))\n    | where EventType == 'ServiceIssue'\n    | where isempty(ImpactType) or ImpactType in~ ('ServiceAvailability', 'NetworkConnectivity')\n    | where isnotnull(IncidentStart)\n    | extend IncidentEnd = iif(isnull(IncidentEnd), now(), IncidentEnd)\n    | mv-expand Impact = properties.Impact\n    | extend AzureService = tostring(Impact.ImpactedService)\n    | mv-expand ImpactedRegion = Impact.ImpactedRegions\n    | extend RegionName = tostring(ImpactedRegion.ImpactedRegion)\n    | extend RegionKey = tolower(replace_string(RegionName, ' ', ''))\n    | extend ServiceCategory = case(\n        AzureService contains 'Virtual Machine', 'COMPUTE',\n        AzureService contains 'Virtual Machines', 'COMPUTE',\n        AzureService contains 'Cloud Services', 'COMPUTE',\n        AzureService contains 'Compute', 'COMPUTE',\n        AzureService contains 'SQL Database', 'SQLDB',\n        AzureService contains 'Azure SQL', 'SQLDB',\n        AzureService contains 'Storage', 'STORAGE',\n        AzureService contains 'App Service', 'WEBAPP',\n        AzureService contains 'Web Apps', 'WEBAPP',\n        'OTHER'\n    )\n    | where ServiceCategory != 'OTHER' and isnotempty(RegionKey)\n    | project TrackingId = name, RegionKey, ServiceCategory, IncidentStart, IncidentEnd\n) on RegionKey\n| extend HasOverlap = isnotnull(IncidentStart) and IncidentStart < PeriodEnd and IncidentEnd > MonthStart\n| extend EffectiveStart = iif(HasOverlap and IncidentStart < MonthStart, MonthStart, IncidentStart)\n| extend EffectiveEnd = iif(HasOverlap and IncidentEnd > PeriodEnd, PeriodEnd, IncidentEnd)\n| extend DowntimeMinutes = iif(HasOverlap, todouble(datetime_diff('minute', EffectiveEnd, EffectiveStart)), 0.0)\n| summarize DowntimeMinutes = max(DowntimeMinutes)\n    by TrackingId, MonthStart, PeriodMinutes, RegionKey, HasCompute, HasSqlDb, HasStorage, HasWebApp, ServiceCategory\n| summarize\n    ComputeMinutes = sum(iif(ServiceCategory == 'COMPUTE', DowntimeMinutes, 0.0)),\n    SqlMinutes = sum(iif(ServiceCategory == 'SQLDB', DowntimeMinutes, 0.0)),\n    StorageMinutes = sum(iif(ServiceCategory == 'STORAGE', DowntimeMinutes, 0.0)),\n    WebAppMinutes = sum(iif(ServiceCategory == 'WEBAPP', DowntimeMinutes, 0.0)),\n    ComputeIncidents = countif(ServiceCategory == 'COMPUTE' and DowntimeMinutes > 0),\n    SqlIncidents = countif(ServiceCategory == 'SQLDB' and DowntimeMinutes > 0),\n    StorageIncidents = countif(ServiceCategory == 'STORAGE' and DowntimeMinutes > 0),\n    WebAppIncidents = countif(ServiceCategory == 'WEBAPP' and DowntimeMinutes > 0)\n  by MonthStart, PeriodMinutes, RegionKey, HasCompute, HasSqlDb, HasStorage, HasWebApp\n| extend\n    ComputeMinutes = coalesce(ComputeMinutes, 0.0),\n    SqlMinutes = coalesce(SqlMinutes, 0.0),\n    StorageMinutes = coalesce(StorageMinutes, 0.0),\n    WebAppMinutes = coalesce(WebAppMinutes, 0.0),\n    ComputeIncidents = coalesce(ComputeIncidents, 0),\n    SqlIncidents = coalesce(SqlIncidents, 0),\n    StorageIncidents = coalesce(StorageIncidents, 0),\n    WebAppIncidents = coalesce(WebAppIncidents, 0)\n| extend\n    ComputeMinutes = iif(ComputeMinutes > PeriodMinutes, PeriodMinutes, ComputeMinutes),\n    SqlMinutes = iif(SqlMinutes > PeriodMinutes, PeriodMinutes, SqlMinutes),\n    StorageMinutes = iif(StorageMinutes > PeriodMinutes, PeriodMinutes, StorageMinutes),\n    WebAppMinutes = iif(WebAppMinutes > PeriodMinutes, PeriodMinutes, WebAppMinutes)\n| extend RegionName = case(\n    RegionKey == 'brazilsouth', 'BRAZIL SOUTH',\n    RegionKey == 'centralus', 'CENTRAL US',\n    RegionKey == 'eastasia', 'EAST ASIA',\n    RegionKey == 'eastus', 'EAST US',\n    RegionKey == 'eastus2', 'EAST US 2',\n    RegionKey == 'northcentralus', 'NORTH CENTRAL US',\n    RegionKey == 'southcentralus', 'SOUTH CENTRAL US',\n    RegionKey == 'southindia', 'SOUTH INDIA',\n    RegionKey == 'uksouth', 'UK SOUTH',\n    RegionKey == 'ukwest', 'UK WEST',\n    RegionKey == 'westeurope', 'WEST EUROPE',\n    RegionKey == 'westus', 'WEST US',\n    RegionKey == 'westus2', 'WEST US 2',\n    RegionKey == 'westus3', 'WEST US 3',\n    toupper(RegionKey)\n)\n| extend\n    COMPUTE = iif(HasCompute > 0, round(100.0 * (1.0 - ComputeMinutes / PeriodMinutes), 5), real(null)),\n    SQLDB = iif(HasSqlDb > 0, round(100.0 * (1.0 - SqlMinutes / PeriodMinutes), 5), real(null)),\n    STORAGE = iif(HasStorage > 0, round(100.0 * (1.0 - StorageMinutes / PeriodMinutes), 5), real(null)),\n    WEBAPP = iif(HasWebApp > 0, round(100.0 * (1.0 - WebAppMinutes / PeriodMinutes), 5), real(null))\n| extend ReportMonth = format_datetime(MonthStart, 'yyyy-MM')\n| extend TotalIncidentMinutes = ComputeMinutes + SqlMinutes + StorageMinutes + WebAppMinutes\n| extend TotalIncidents = ComputeIncidents + SqlIncidents + StorageIncidents + WebAppIncidents\n| project\n    ReportMonth,\n    RegionName,\n    COMPUTE,\n    SQLDB,\n    STORAGE,\n    WEBAPP,\n    TotalIncidentMinutes,\n    TotalIncidents,\n    ComputeIncidents,\n    SqlIncidents,\n    StorageIncidents,\n    WebAppIncidents\n| order by ReportMonth desc, RegionName asc",
+        "query": "Resources\n| where type in~ (\n    'microsoft.compute/virtualmachines',\n    'microsoft.compute/virtualmachinescalesets',\n    'microsoft.sql/servers/databases',\n    'microsoft.storage/storageaccounts',\n    'microsoft.web/sites'\n)\n| extend ServiceCategory = case(\n    type in~ ('microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets'), 'COMPUTE',\n    type =~ 'microsoft.sql/servers/databases', 'SQLDB',\n    type =~ 'microsoft.storage/storageaccounts', 'STORAGE',\n    type =~ 'microsoft.web/sites', 'WEBAPP',\n    'OTHER'\n)\n| extend RegionKey = tolower(replace_string(location, ' ', ''))\n| where isnotempty(RegionKey) and RegionKey != 'global'\n| summarize\n    HasCompute = countif(ServiceCategory == 'COMPUTE'),\n    HasSqlDb = countif(ServiceCategory == 'SQLDB'),\n    HasStorage = countif(ServiceCategory == 'STORAGE'),\n    HasWebApp = countif(ServiceCategory == 'WEBAPP')\n  by RegionKey\n| extend\n    ReportMonthOffset = toint('{ReportMonth}'),\n    MonthStart = startofmonth(datetime_add('month', -toint('{ReportMonth}'), now()))\n| extend PeriodEnd = iif(ReportMonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n| extend PeriodSeconds = todouble(datetime_diff('millisecond', PeriodEnd, MonthStart)) / 1000.0\n| join kind=leftouter (\n    ServiceHealthResources\n    | where type =~ 'microsoft.resourcehealth/events'\n    | extend\n        EventType = tostring(properties.EventType),\n        EventLevel = tostring(properties.EventLevel),\n        Status = tostring(properties.Status),\n        ImpactType = tostring(properties.impactType),\n        Title = tostring(properties.Title),\n        Summary = tostring(properties.Summary),\n        IncidentStart = todatetime(tolong(properties.ImpactStartTime)),\n        IncidentEnd = todatetime(tolong(properties.ImpactMitigationTime))\n    | where EventType == 'ServiceIssue' and ImpactType =~ 'ServiceAvailability'\n    | where isnotnull(IncidentStart)\n    | extend IncidentEnd = iif(isnull(IncidentEnd), now(), IncidentEnd)\n    | mv-expand Impact = properties.Impact\n    | extend\n        AzureService = tostring(Impact.ImpactedService),\n        ImpactedRegionKeys = tolower(replace_string(tostring(Impact.ImpactedRegions), ' ', ''))\n    | extend ServiceCategory = case(\n        AzureService contains 'Virtual Machine', 'COMPUTE',\n        AzureService contains 'Cloud Services', 'COMPUTE',\n        AzureService contains 'Compute', 'COMPUTE',\n        AzureService contains 'SQL Database', 'SQLDB',\n        AzureService contains 'Azure SQL', 'SQLDB',\n        AzureService contains 'Storage', 'STORAGE',\n        AzureService contains 'App Service', 'WEBAPP',\n        AzureService contains 'Web Apps', 'WEBAPP',\n        'OTHER'\n    )\n    | where ServiceCategory != 'OTHER'\n    | extend JoinKey = 1\n    | join kind=inner (\n        Resources\n        | where type in~ (\n            'microsoft.compute/virtualmachines',\n            'microsoft.compute/virtualmachinescalesets',\n            'microsoft.sql/servers/databases',\n            'microsoft.storage/storageaccounts',\n            'microsoft.web/sites'\n        )\n        | extend ServiceCategory = case(\n            type in~ ('microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets'), 'COMPUTE',\n            type =~ 'microsoft.sql/servers/databases', 'SQLDB',\n            type =~ 'microsoft.storage/storageaccounts', 'STORAGE',\n            type =~ 'microsoft.web/sites', 'WEBAPP',\n            'OTHER'\n        )\n        | extend RegionKey = tolower(replace_string(location, ' ', ''))\n        | where isnotempty(RegionKey) and RegionKey != 'global'\n        | summarize by RegionKey, ServiceCategory\n        | extend JoinKey = 1\n    ) on ServiceCategory, JoinKey\n    | where ImpactedRegionKeys contains strcat('\"impactedregion\":\"', RegionKey, '\"')\n    | extend\n        ReportMonthOffset = toint('{ReportMonth}'),\n        MonthStart = startofmonth(datetime_add('month', -toint('{ReportMonth}'), now()))\n| extend PeriodEnd = iif(ReportMonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n    | where IncidentStart < PeriodEnd and IncidentEnd > MonthStart\n    | extend\n        EffectiveStart = iif(IncidentStart < MonthStart, MonthStart, IncidentStart),\n        EffectiveEnd = iif(IncidentEnd > PeriodEnd, PeriodEnd, IncidentEnd),\n        link = strcat('https://app.azure.com/h/', name)\n    | summarize arg_max(\n        IncidentStart,\n        EffectiveStart,\n        EffectiveEnd,\n        IncidentEnd,\n        Status,\n        EventLevel,\n        Title,\n        Summary,\n        AzureService,\n        subscriptionId,\n        link\n      ) by TrackingId = name, MonthStart, PeriodEnd, RegionKey, ServiceCategory\n    | summarize\n        Intervals = make_list(pack(\n            'Start', EffectiveStart,\n            'End', EffectiveEnd,\n            'TrackingId', TrackingId,\n            'Title', Title,\n            'AzureService', AzureService,\n            'Status', Status,\n            'SubscriptionId', subscriptionId\n        )),\n        IntervalStarts = make_list(EffectiveStart),\n        IntervalEnds = make_list(EffectiveEnd),\n        TrackingIds = make_set(TrackingId)\n      by MonthStart, PeriodEnd, RegionKey, ServiceCategory\n    | extend\n        IncidentCount = array_length(TrackingIds),\n        Boundaries = array_sort_asc(array_concat(IntervalStarts, IntervalEnds))\n    | extend NextBoundaries = array_shift_left(Boundaries, 1)\n    | mv-expand\n        Boundary = Boundaries to typeof(datetime),\n        NextBoundary = NextBoundaries to typeof(datetime)\n    | where isnotnull(NextBoundary) and NextBoundary > Boundary\n    | mv-expand Interval = Intervals\n    | extend\n        IntervalStart = todatetime(Interval.Start),\n        IntervalEnd = todatetime(Interval.End),\n        TrackingId = tostring(Interval.TrackingId)\n    | where IntervalStart <= Boundary and IntervalEnd >= NextBoundary\n    | summarize\n        IncidentCount = max(IncidentCount),\n        SegmentTrackingIds = make_set(TrackingId)\n      by MonthStart, PeriodEnd, RegionKey, ServiceCategory, Boundary, NextBoundary\n    | extend SegmentSeconds = todouble(datetime_diff('millisecond', NextBoundary, Boundary)) / 1000.0\n    | summarize\n        DowntimeSeconds = sum(SegmentSeconds),\n        IncidentCount = max(IncidentCount)\n      by RegionKey, ServiceCategory\n) on RegionKey\n| summarize\n    ComputeSeconds = sum(iif(ServiceCategory == 'COMPUTE', coalesce(DowntimeSeconds, 0.0), 0.0)),\n    SqlSeconds = sum(iif(ServiceCategory == 'SQLDB', coalesce(DowntimeSeconds, 0.0), 0.0)),\n    StorageSeconds = sum(iif(ServiceCategory == 'STORAGE', coalesce(DowntimeSeconds, 0.0), 0.0)),\n    WebAppSeconds = sum(iif(ServiceCategory == 'WEBAPP', coalesce(DowntimeSeconds, 0.0), 0.0)),\n    ComputeIncidents = max(iif(ServiceCategory == 'COMPUTE', coalesce(IncidentCount, 0), 0)),\n    SqlIncidents = max(iif(ServiceCategory == 'SQLDB', coalesce(IncidentCount, 0), 0)),\n    StorageIncidents = max(iif(ServiceCategory == 'STORAGE', coalesce(IncidentCount, 0), 0)),\n    WebAppIncidents = max(iif(ServiceCategory == 'WEBAPP', coalesce(IncidentCount, 0), 0))\n  by MonthStart, PeriodEnd, PeriodSeconds, RegionKey, HasCompute, HasSqlDb, HasStorage, HasWebApp\n| extend RegionName = case(\n    RegionKey == 'brazilsouth', 'BRAZIL SOUTH',\n    RegionKey == 'centralus', 'CENTRAL US',\n    RegionKey == 'eastasia', 'EAST ASIA',\n    RegionKey == 'eastus', 'EAST US',\n    RegionKey == 'eastus2', 'EAST US 2',\n    RegionKey == 'northcentralus', 'NORTH CENTRAL US',\n    RegionKey == 'southcentralus', 'SOUTH CENTRAL US',\n    RegionKey == 'southindia', 'SOUTH INDIA',\n    RegionKey == 'uksouth', 'UK SOUTH',\n    RegionKey == 'ukwest', 'UK WEST',\n    RegionKey == 'westeurope', 'WEST EUROPE',\n    RegionKey == 'westus', 'WEST US',\n    RegionKey == 'westus2', 'WEST US 2',\n    RegionKey == 'westus3', 'WEST US 3',\n    toupper(RegionKey)\n)\n| extend\n    COMPUTE = iif(HasCompute > 0, round(100.0 * (1.0 - ComputeSeconds / PeriodSeconds), 5), real(null)),\n    SQLDB = iif(HasSqlDb > 0, round(100.0 * (1.0 - SqlSeconds / PeriodSeconds), 5), real(null)),\n    STORAGE = iif(HasStorage > 0, round(100.0 * (1.0 - StorageSeconds / PeriodSeconds), 5), real(null)),\n    WEBAPP = iif(HasWebApp > 0, round(100.0 * (1.0 - WebAppSeconds / PeriodSeconds), 5), real(null)),\n    TotalCountedMinutes = round((ComputeSeconds + SqlSeconds + StorageSeconds + WebAppSeconds) / 60.0, 5),\n    TotalIncludedIncidents = ComputeIncidents + SqlIncidents + StorageIncidents + WebAppIncidents,\n    ReportMonth = format_datetime(MonthStart, 'yyyy-MM'),\n    ReportStatus = iif(MonthStart == startofmonth(now()), 'Partial', 'Complete')\n| project\n    ReportMonth,\n    ReportStatus,\n    RegionName,\n    COMPUTE,\n    SQLDB,\n    STORAGE,\n    WEBAPP,\n    TotalCountedMinutes,\n    TotalIncludedIncidents,\n    ComputeIncidents,\n    SqlIncidents,\n    StorageIncidents,\n    WebAppIncidents\n| order by RegionName asc",
         "size": 0,
         "showExportToExcel": true,
         "queryType": 1,
@@ -104,6 +85,13 @@
               "formatter": 0,
               "formatOptions": {
                 "customColumnWidthSetting": "14ch"
+              }
+            },
+            {
+              "columnMatch": "ReportStatus",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "12ch"
               }
             },
             {
@@ -142,17 +130,17 @@
               }
             },
             {
-              "columnMatch": "TotalIncidentMinutes",
+              "columnMatch": "TotalCountedMinutes",
               "formatter": 0,
               "formatOptions": {
                 "customColumnWidthSetting": "20ch"
               }
             },
             {
-              "columnMatch": "TotalIncidents",
+              "columnMatch": "TotalIncludedIncidents",
               "formatter": 0,
               "formatOptions": {
-                "customColumnWidthSetting": "15ch"
+                "customColumnWidthSetting": "20ch"
               }
             }
           ],
@@ -168,7 +156,7 @@
     {
       "type": 1,
       "content": {
-        "json": "### Service Health incidents used in the estimate\nUse this table to validate every incident contributing to the three monthly results. An incident spanning a month boundary appears once for each affected report month, with minutes clipped to that month. Select **Export to Excel** when preparing the report."
+        "json": "### Counted incident windows\nThis table is the audit trail for the selected report month. Each row is a non-overlapping `ServiceAvailability` window counted once for a region and service category. When source incidents overlap, the row lists every contributing tracking ID. Sum **CountedMinutes** by region and category to reconcile with the matrix, subject to displayed rounding."
       },
       "name": "incident-description"
     },
@@ -176,7 +164,109 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "ServiceHealthResources\n| where type =~ 'microsoft.resourcehealth/events'\n| extend\n    EventType = tostring(properties.EventType),\n    EventLevel = tostring(properties.EventLevel),\n    Status = tostring(properties.Status),\n    ImpactType = tostring(properties.impactType),\n    Title = tostring(properties.Title),\n    Summary = tostring(properties.Summary),\n    IncidentStart = todatetime(tolong(properties.ImpactStartTime)),\n    IncidentEnd = todatetime(tolong(properties.ImpactMitigationTime))\n| where EventType == 'ServiceIssue'\n| where isempty(ImpactType) or ImpactType in~ ('ServiceAvailability', 'NetworkConnectivity')\n| where isnotnull(IncidentStart)\n| extend IncidentEnd = iif(isnull(IncidentEnd), now(), IncidentEnd)\n| extend MonthOffset = dynamic([0, 1, 2])\n| mv-expand MonthOffset to typeof(long)\n| extend MonthStart = startofmonth(datetime_add('month', -toint(MonthOffset), now()))\n| extend PeriodEnd = iif(MonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n| where IncidentStart < PeriodEnd and IncidentEnd > MonthStart\n| mv-expand Impact = properties.Impact\n| extend Service = tostring(Impact.ImpactedService)\n| mv-expand ImpactedRegion = Impact.ImpactedRegions\n| extend Region = tostring(ImpactedRegion.ImpactedRegion)\n| extend EffectiveStart = iif(IncidentStart < MonthStart, MonthStart, IncidentStart)\n| extend EffectiveEnd = iif(IncidentEnd > PeriodEnd, PeriodEnd, IncidentEnd)\n| extend IncidentMinutes = datetime_diff('minute', EffectiveEnd, EffectiveStart)\n| where IncidentMinutes > 0\n| extend link = strcat('https://app.azure.com/h/', name)\n| summarize arg_max(\n    IncidentStart,\n    IncidentEnd,\n    IncidentMinutes,\n    Status,\n    EventLevel,\n    ImpactType,\n    Title,\n    Summary,\n    subscriptionId,\n    link\n  ) by TrackingId = name, MonthStart, Service, Region\n| extend ReportMonth = format_datetime(MonthStart, 'yyyy-MM')\n| project\n    ReportMonth,\n    TrackingId,\n    Title,\n    Service,\n    Region,\n    Status,\n    EventLevel,\n    ImpactType,\n    IncidentStart,\n    IncidentEnd,\n    IncidentMinutes,\n    subscriptionId,\n    link\n| order by ReportMonth desc, IncidentStart desc",
+        "query": "ServiceHealthResources\n| where type =~ 'microsoft.resourcehealth/events'\n| extend\n    EventType = tostring(properties.EventType),\n    EventLevel = tostring(properties.EventLevel),\n    Status = tostring(properties.Status),\n    ImpactType = tostring(properties.impactType),\n    Title = tostring(properties.Title),\n    Summary = tostring(properties.Summary),\n    IncidentStart = todatetime(tolong(properties.ImpactStartTime)),\n    IncidentEnd = todatetime(tolong(properties.ImpactMitigationTime))\n| where EventType == 'ServiceIssue' and ImpactType =~ 'ServiceAvailability'\n| where isnotnull(IncidentStart)\n| extend IncidentEnd = iif(isnull(IncidentEnd), now(), IncidentEnd)\n| mv-expand Impact = properties.Impact\n| extend\n    AzureService = tostring(Impact.ImpactedService),\n    ImpactedRegionKeys = tolower(replace_string(tostring(Impact.ImpactedRegions), ' ', ''))\n| extend ServiceCategory = case(\n    AzureService contains 'Virtual Machine', 'COMPUTE',\n    AzureService contains 'Cloud Services', 'COMPUTE',\n    AzureService contains 'Compute', 'COMPUTE',\n    AzureService contains 'SQL Database', 'SQLDB',\n    AzureService contains 'Azure SQL', 'SQLDB',\n    AzureService contains 'Storage', 'STORAGE',\n    AzureService contains 'App Service', 'WEBAPP',\n    AzureService contains 'Web Apps', 'WEBAPP',\n    'OTHER'\n)\n| where ServiceCategory != 'OTHER'\n| extend JoinKey = 1\n| join kind=inner (\n    Resources\n    | where type in~ (\n        'microsoft.compute/virtualmachines',\n        'microsoft.compute/virtualmachinescalesets',\n        'microsoft.sql/servers/databases',\n        'microsoft.storage/storageaccounts',\n        'microsoft.web/sites'\n    )\n    | extend ServiceCategory = case(\n        type in~ ('microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets'), 'COMPUTE',\n        type =~ 'microsoft.sql/servers/databases', 'SQLDB',\n        type =~ 'microsoft.storage/storageaccounts', 'STORAGE',\n        type =~ 'microsoft.web/sites', 'WEBAPP',\n        'OTHER'\n    )\n    | extend RegionKey = tolower(replace_string(location, ' ', ''))\n    | where isnotempty(RegionKey) and RegionKey != 'global'\n    | summarize by RegionKey, ServiceCategory\n    | extend JoinKey = 1\n) on ServiceCategory, JoinKey\n| where ImpactedRegionKeys contains strcat('\"impactedregion\":\"', RegionKey, '\"')\n| extend\n    ReportMonthOffset = toint('{ReportMonth}'),\n    MonthStart = startofmonth(datetime_add('month', -toint('{ReportMonth}'), now()))\n| extend PeriodEnd = iif(ReportMonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n| where IncidentStart < PeriodEnd and IncidentEnd > MonthStart\n| extend\n    EffectiveStart = iif(IncidentStart < MonthStart, MonthStart, IncidentStart),\n    EffectiveEnd = iif(IncidentEnd > PeriodEnd, PeriodEnd, IncidentEnd)\n| summarize arg_max(\n    IncidentStart,\n    EffectiveStart,\n    EffectiveEnd,\n    IncidentEnd,\n    Status,\n    EventLevel,\n    Title,\n    Summary,\n    AzureService,\n    subscriptionId\n  ) by TrackingId = name, MonthStart, PeriodEnd, RegionKey, ServiceCategory\n| summarize\n    Intervals = make_list(pack(\n        'Start', EffectiveStart,\n        'End', EffectiveEnd,\n        'TrackingId', TrackingId,\n        'Title', Title,\n        'AzureService', AzureService,\n        'Status', Status,\n        'SubscriptionId', subscriptionId\n    )),\n    IntervalStarts = make_list(EffectiveStart),\n    IntervalEnds = make_list(EffectiveEnd)\n  by MonthStart, PeriodEnd, RegionKey, ServiceCategory\n| extend Boundaries = array_sort_asc(array_concat(IntervalStarts, IntervalEnds))\n| extend NextBoundaries = array_shift_left(Boundaries, 1)\n| mv-expand\n    Boundary = Boundaries to typeof(datetime),\n    NextBoundary = NextBoundaries to typeof(datetime)\n| where isnotnull(NextBoundary) and NextBoundary > Boundary\n| mv-expand Interval = Intervals\n| extend\n    IntervalStart = todatetime(Interval.Start),\n    IntervalEnd = todatetime(Interval.End),\n    TrackingId = tostring(Interval.TrackingId),\n    Title = tostring(Interval.Title),\n    AzureService = tostring(Interval.AzureService),\n    Status = tostring(Interval.Status),\n    SubscriptionId = tostring(Interval.SubscriptionId)\n| where IntervalStart <= Boundary and IntervalEnd >= NextBoundary\n| summarize\n    TrackingIds = make_set(TrackingId),\n    Titles = make_set(Title),\n    AzureServices = make_set(AzureService),\n    Statuses = make_set(Status),\n    SubscriptionIds = make_set(SubscriptionId)\n  by MonthStart, RegionKey, ServiceCategory, WindowStart = Boundary, WindowEnd = NextBoundary\n| extend\n    ReportMonth = format_datetime(MonthStart, 'yyyy-MM'),\n    ReportStatus = iif(MonthStart == startofmonth(now()), 'Partial', 'Complete'),\n    RegionName = case(\n        RegionKey == 'brazilsouth', 'BRAZIL SOUTH',\n        RegionKey == 'centralus', 'CENTRAL US',\n        RegionKey == 'eastasia', 'EAST ASIA',\n        RegionKey == 'eastus', 'EAST US',\n        RegionKey == 'eastus2', 'EAST US 2',\n        RegionKey == 'northcentralus', 'NORTH CENTRAL US',\n        RegionKey == 'southcentralus', 'SOUTH CENTRAL US',\n        RegionKey == 'southindia', 'SOUTH INDIA',\n        RegionKey == 'uksouth', 'UK SOUTH',\n        RegionKey == 'ukwest', 'UK WEST',\n        RegionKey == 'westeurope', 'WEST EUROPE',\n        RegionKey == 'westus', 'WEST US',\n        RegionKey == 'westus2', 'WEST US 2',\n        RegionKey == 'westus3', 'WEST US 3',\n        toupper(RegionKey)\n    ),\n    CountedMinutes = round(todouble(datetime_diff('millisecond', WindowEnd, WindowStart)) / 60000.0, 5)\n| project\n    ReportMonth,\n    ReportStatus,\n    RegionName,\n    ServiceCategory,\n    WindowStart,\n    WindowEnd,\n    CountedMinutes,\n    TrackingIds,\n    Titles,\n    AzureServices,\n    Statuses,\n    SubscriptionIds\n| order by RegionName asc, ServiceCategory asc, WindowStart asc",
+        "size": 0,
+        "showExportToExcel": true,
+        "queryType": 1,
+        "resourceType": "microsoft.resourcegraph/resources",
+        "crossComponentResources": [
+          "{Subscriptions}"
+        ],
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "ReportMonth",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "14ch"
+              }
+            },
+            {
+              "columnMatch": "ReportStatus",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "12ch"
+              }
+            },
+            {
+              "columnMatch": "RegionName",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "22ch"
+              }
+            },
+            {
+              "columnMatch": "ServiceCategory",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "18ch"
+              }
+            },
+            {
+              "columnMatch": "WindowStart",
+              "formatter": 6,
+              "formatOptions": {
+                "customColumnWidthSetting": "24ch"
+              }
+            },
+            {
+              "columnMatch": "WindowEnd",
+              "formatter": 6,
+              "formatOptions": {
+                "customColumnWidthSetting": "24ch"
+              }
+            },
+            {
+              "columnMatch": "CountedMinutes",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "18ch"
+              }
+            },
+            {
+              "columnMatch": "TrackingIds",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "32ch"
+              }
+            },
+            {
+              "columnMatch": "Titles",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "42ch"
+              }
+            },
+            {
+              "columnMatch": "AzureServices",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "30ch"
+              }
+            }
+          ],
+          "rowLimit": 10000,
+          "filter": true
+        }
+      },
+      "name": "estimate-source-incidents",
+      "styleSettings": {
+        "showBorder": true
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Unclassified service issues\nThese `ServiceIssue` events have an empty `impactType`. They are shown for review but are always excluded from the main SLA estimate because an unclassified event does not prove availability loss. Review titles and incident details when investigating differences between workload telemetry and the strict report."
+      },
+      "name": "unclassified-issues-description"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ServiceHealthResources\n| where type =~ 'microsoft.resourcehealth/events'\n| extend\n    EventType = tostring(properties.EventType),\n    EventLevel = tostring(properties.EventLevel),\n    Status = tostring(properties.Status),\n    ImpactType = tostring(properties.impactType),\n    Title = tostring(properties.Title),\n    Summary = tostring(properties.Summary),\n    IncidentStart = todatetime(tolong(properties.ImpactStartTime)),\n    IncidentEnd = todatetime(tolong(properties.ImpactMitigationTime)),\n    link = strcat('https://app.azure.com/h/', name)\n| where EventType == 'ServiceIssue' and isnotnull(IncidentStart)\n| extend IncidentEnd = iif(isnull(IncidentEnd), now(), IncidentEnd)\n| extend\n    ReportMonthOffset = toint('{ReportMonth}'),\n    MonthStart = startofmonth(datetime_add('month', -toint('{ReportMonth}'), now()))\n| extend PeriodEnd = iif(ReportMonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n| where IncidentStart < PeriodEnd and IncidentEnd > MonthStart\n| extend Impacts = iif(coalesce(array_length(properties.Impact), 0) == 0, dynamic([{'ImpactedService':'Unspecified','ImpactedRegions':[{'ImpactedRegion':'Global'}]}]), properties.Impact)\n| mv-expand Impact = Impacts\n| extend AzureService = tostring(Impact.ImpactedService)\n| extend ImpactedRegions = iif(coalesce(array_length(Impact.ImpactedRegions), 0) == 0, dynamic([{'ImpactedRegion':'Global'}]), Impact.ImpactedRegions)\n| mv-expand ImpactedRegion = ImpactedRegions\n| extend Region = tostring(ImpactedRegion.ImpactedRegion)\n| extend RegionKey = tolower(replace_string(Region, ' ', ''))\n| extend ServiceCategory = case(\n    AzureService contains 'Virtual Machine', 'COMPUTE',\n    AzureService contains 'Cloud Services', 'COMPUTE',\n    AzureService contains 'Compute', 'COMPUTE',\n    AzureService contains 'SQL Database', 'SQLDB',\n    AzureService contains 'Azure SQL', 'SQLDB',\n    AzureService contains 'Storage', 'STORAGE',\n    AzureService contains 'App Service', 'WEBAPP',\n    AzureService contains 'Web Apps', 'WEBAPP',\n    'OTHER'\n)\n| summarize\n    arg_max(IncidentStart, IncidentEnd, Status, EventLevel, ImpactType, Title, Summary, link),\n    SubscriptionIds = make_set(subscriptionId)\n  by TrackingId = name, AzureService, Region, RegionKey, ServiceCategory\n| join kind=leftouter (\n    Resources\n    | where type in~ (\n        'microsoft.compute/virtualmachines',\n        'microsoft.compute/virtualmachinescalesets',\n        'microsoft.sql/servers/databases',\n        'microsoft.storage/storageaccounts',\n        'microsoft.web/sites'\n    )\n    | extend ServiceCategory = case(\n        type in~ ('microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets'), 'COMPUTE',\n        type =~ 'microsoft.sql/servers/databases', 'SQLDB',\n        type =~ 'microsoft.storage/storageaccounts', 'STORAGE',\n        type =~ 'microsoft.web/sites', 'WEBAPP',\n        'OTHER'\n    )\n    | extend RegionKey = tolower(replace_string(location, ' ', ''))\n    | summarize MatchingResources = count() by RegionKey, ServiceCategory\n) on RegionKey, ServiceCategory\n| extend MatchingResources = coalesce(MatchingResources, 0)\n| where isempty(ImpactType)\n| extend\n    ReportMonth = format_datetime(startofmonth(datetime_add('month', -toint('{ReportMonth}'), now())), 'yyyy-MM'),\n    SLAReportTreatment = 'Excluded: unclassified impactType'\n| project\n    ReportMonth,\n    TrackingId,\n    Title,\n    AzureService,\n    Region,\n    ServiceCategory,\n    IncidentStart,\n    IncidentEnd,\n    Status,\n    SLAReportTreatment,\n    MatchingResources,\n    SubscriptionIds,\n    link\n| order by IncidentStart desc, TrackingId asc",
         "size": 0,
         "showExportToExcel": true,
         "queryType": 1,
@@ -204,14 +294,21 @@
               }
             },
             {
-              "columnMatch": "Service",
+              "columnMatch": "AzureService",
               "formatter": 0,
               "formatOptions": {
-                "customColumnWidthSetting": "28ch"
+                "customColumnWidthSetting": "30ch"
               }
             },
             {
               "columnMatch": "Region",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "20ch"
+              }
+            },
+            {
+              "columnMatch": "ServiceCategory",
               "formatter": 0,
               "formatOptions": {
                 "customColumnWidthSetting": "18ch"
@@ -232,10 +329,6 @@
               }
             },
             {
-              "columnMatch": "subscriptionId",
-              "formatter": 5
-            },
-            {
               "columnMatch": "link",
               "formatter": 13,
               "formatOptions": {
@@ -243,13 +336,20 @@
                 "linkLabel": "Open Service Health",
                 "showIcon": true
               }
+            },
+            {
+              "columnMatch": "SLAReportTreatment",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "34ch"
+              }
             }
           ],
           "rowLimit": 10000,
           "filter": true
         }
       },
-      "name": "estimate-source-incidents",
+      "name": "unclassified-service-issues",
       "styleSettings": {
         "showBorder": true
       }
@@ -257,64 +357,15 @@
     {
       "type": 1,
       "content": {
-        "json": "### Data history limit\n\n**With the default direct-query setup, treat the availability estimate as reliable only within a rolling 90-day Service Health history window.** The matrix includes the current month and two prior months, but 90 days is not the same as three complete calendar months. The oldest month can become partial as events age out, so validate it against the source-incidents table before external reporting.\n\nThe **Current Resource Health** grid is a latest-state snapshot from `HealthResources`; it is not historical input to the availability estimate. The Resource Health portal provides up to 30 days of health history separately.\n\n### Reporting beyond 90 days\n\n1. Before records age out, configure an Activity Log diagnostic setting in every selected subscription: **Azure Monitor > Activity log > Export Activity Logs**.\n2. Select the `ServiceHealth` and `ResourceHealth` categories and send them to a common Log Analytics workspace. Collection at the destination starts after the diagnostic setting is active; it does not reconstruct earlier records.\n3. The exported records are stored in `AzureActivity`, which has at least 90 days of default retention. Configure up to 730 days of interactive analytics retention or up to 12 years of total retention as required; retention beyond the included period can incur charges.\n4. Build or add Log Analytics-backed versions of the availability and incident queries. This workbook continues to query Azure Resource Graph and does not automatically read the exported data.\n\nIf no export was configured, the Service Health REST API can query Service Health events up to one year back, but the current workbook does not call that API. See [Service Health retention](https://learn.microsoft.com/azure/service-health/service-health-portal-update#the-retention-of-service-health-events), [Activity Log export](https://learn.microsoft.com/azure/azure-monitor/platform/activity-log#export-activity-log), and [Log Analytics retention](https://learn.microsoft.com/azure/azure-monitor/logs/data-retention-configure)."
+        "json": "## All Service Health issues\nReview every published `ServiceIssue` for the selected report month, including unclassified impacts and services outside the four SLA categories. **CalculationDecision** explains whether each service-region row was included in the strict SLA estimate and, if not, why it was excluded. This table is operational context and does not itself change the estimate."
       },
-      "name": "retention-guidance"
-    },
-    {
-      "type": 1,
-      "content": {
-        "json": "## Service Health event overview\nInteractive overview of Service Issues, maintenance, advisories, status, and impact classifications within the selected event-history range."
-      },
-      "name": "overview-description"
+      "name": "all-issues-description"
     },
     {
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "ServiceHealthResources\n| where type =~ 'microsoft.resourcehealth/events'\n| extend\n    EventLevel = tostring(properties.EventLevel),\n    EventType = tostring(properties.EventType),\n    Status = tostring(properties.Status),\n    ImpactType = tostring(properties.impactType),\n    ImpactStartTime = todatetime(tolong(properties.ImpactStartTime))\n| where ImpactStartTime {EventTimeRange}\n| summarize\n    ServiceIssues = countif(EventType == 'ServiceIssue'),\n    PlannedMaintenance = countif(EventType == 'PlannedMaintenance'),\n    HealthAdvisories = countif(EventType == 'HealthAdvisory'),\n    SecurityAdvisories = countif(EventType == 'SecurityAdvisory'),\n    Active = countif(Status == 'Active'),\n    Resolved = countif(Status == 'Resolved'),\n    Critical = countif(EventLevel == 'Critical'),\n    AvailabilityImpact = countif(ImpactType == 'ServiceAvailability'),\n    NetworkImpact = countif(ImpactType == 'NetworkConnectivity')\n| extend Metrics = pack_all()\n| project Metrics\n| mv-expand bagexpansion = array Metrics\n| project name = tostring(Metrics[0]), val = todouble(Metrics[1])",
-        "size": 3,
-        "queryType": 1,
-        "resourceType": "microsoft.resourcegraph/resources",
-        "crossComponentResources": [
-          "{Subscriptions}"
-        ],
-        "visualization": "tiles",
-        "tileSettings": {
-          "titleContent": {
-            "columnMatch": "name",
-            "formatter": 1
-          },
-          "leftContent": {
-            "columnMatch": "val",
-            "formatter": 12,
-            "formatOptions": {
-              "palette": "auto"
-            },
-            "numberFormat": {
-              "unit": 17,
-              "options": {
-                "maximumSignificantDigits": 3,
-                "maximumFractionDigits": 0
-              }
-            }
-          },
-          "showBorder": true,
-          "sortCriteriaField": "val",
-          "sortOrderField": 2,
-          "size": "auto"
-        }
-      },
-      "name": "service-health-tiles",
-      "styleSettings": {
-        "showBorder": true
-      }
-    },
-    {
-      "type": 3,
-      "content": {
-        "version": "KqlItem/1.0",
-        "query": "ServiceHealthResources\n| where type =~ 'microsoft.resourcehealth/events'\n| extend\n    EventLevel = tostring(properties.EventLevel),\n    EventType = tostring(properties.EventType),\n    Status = tostring(properties.Status),\n    ImpactType = tostring(properties.impactType),\n    Title = tostring(properties.Title),\n    Summary = tostring(properties.Summary),\n    ImpactStartTime = todatetime(tolong(properties.ImpactStartTime)),\n    ImpactMitigationTime = todatetime(tolong(properties.ImpactMitigationTime))\n| where ImpactStartTime {EventTimeRange}\n| mv-expand Impact = properties.Impact\n| extend Service = tostring(Impact.ImpactedService)\n| mv-expand ImpactedRegion = Impact.ImpactedRegions\n| extend Region = tostring(ImpactedRegion.ImpactedRegion)\n| extend link = strcat('https://app.azure.com/h/', name)\n| summarize arg_max(\n    subscriptionId,\n    EventType,\n    EventLevel,\n    Status,\n    ImpactStartTime,\n    ImpactMitigationTime,\n    ImpactType,\n    Title,\n    Summary,\n    link\n  ) by TrackingId = name, Service, Region\n| project\n    TrackingId,\n    Title,\n    Service,\n    Region,\n    Status,\n    EventType,\n    EventLevel,\n    ImpactStartTime,\n    ImpactMitigationTime,\n    ImpactType,\n    subscriptionId,\n    link\n| order by ImpactStartTime desc",
+        "query": "ServiceHealthResources\n| where type =~ 'microsoft.resourcehealth/events'\n| extend\n    EventType = tostring(properties.EventType),\n    EventLevel = tostring(properties.EventLevel),\n    Status = tostring(properties.Status),\n    ImpactType = tostring(properties.impactType),\n    Title = tostring(properties.Title),\n    Summary = tostring(properties.Summary),\n    IncidentStart = todatetime(tolong(properties.ImpactStartTime)),\n    IncidentEnd = todatetime(tolong(properties.ImpactMitigationTime)),\n    link = strcat('https://app.azure.com/h/', name)\n| where EventType == 'ServiceIssue' and isnotnull(IncidentStart)\n| extend IncidentEnd = iif(isnull(IncidentEnd), now(), IncidentEnd)\n| extend\n    ReportMonthOffset = toint('{ReportMonth}'),\n    MonthStart = startofmonth(datetime_add('month', -toint('{ReportMonth}'), now()))\n| extend PeriodEnd = iif(ReportMonthOffset == 0, now(), datetime_add('month', 1, MonthStart))\n| where IncidentStart < PeriodEnd and IncidentEnd > MonthStart\n| extend Impacts = iif(coalesce(array_length(properties.Impact), 0) == 0, dynamic([{'ImpactedService':'Unspecified','ImpactedRegions':[{'ImpactedRegion':'Global'}]}]), properties.Impact)\n| mv-expand Impact = Impacts\n| extend AzureService = tostring(Impact.ImpactedService)\n| extend ImpactedRegions = iif(coalesce(array_length(Impact.ImpactedRegions), 0) == 0, dynamic([{'ImpactedRegion':'Global'}]), Impact.ImpactedRegions)\n| mv-expand ImpactedRegion = ImpactedRegions\n| extend Region = tostring(ImpactedRegion.ImpactedRegion)\n| extend RegionKey = tolower(replace_string(Region, ' ', ''))\n| extend ServiceCategory = case(\n    AzureService contains 'Virtual Machine', 'COMPUTE',\n    AzureService contains 'Cloud Services', 'COMPUTE',\n    AzureService contains 'Compute', 'COMPUTE',\n    AzureService contains 'SQL Database', 'SQLDB',\n    AzureService contains 'Azure SQL', 'SQLDB',\n    AzureService contains 'Storage', 'STORAGE',\n    AzureService contains 'App Service', 'WEBAPP',\n    AzureService contains 'Web Apps', 'WEBAPP',\n    'OTHER'\n)\n| summarize\n    arg_max(IncidentStart, IncidentEnd, Status, EventLevel, ImpactType, Title, Summary, link),\n    SubscriptionIds = make_set(subscriptionId)\n  by TrackingId = name, AzureService, Region, RegionKey, ServiceCategory\n| join kind=leftouter (\n    Resources\n    | where type in~ (\n        'microsoft.compute/virtualmachines',\n        'microsoft.compute/virtualmachinescalesets',\n        'microsoft.sql/servers/databases',\n        'microsoft.storage/storageaccounts',\n        'microsoft.web/sites'\n    )\n    | extend ServiceCategory = case(\n        type in~ ('microsoft.compute/virtualmachines', 'microsoft.compute/virtualmachinescalesets'), 'COMPUTE',\n        type =~ 'microsoft.sql/servers/databases', 'SQLDB',\n        type =~ 'microsoft.storage/storageaccounts', 'STORAGE',\n        type =~ 'microsoft.web/sites', 'WEBAPP',\n        'OTHER'\n    )\n    | extend RegionKey = tolower(replace_string(location, ' ', ''))\n    | summarize MatchingResources = count() by RegionKey, ServiceCategory\n) on RegionKey, ServiceCategory\n| extend MatchingResources = coalesce(MatchingResources, 0)\n| extend\n    ReportMonth = format_datetime(startofmonth(datetime_add('month', -toint('{ReportMonth}'), now())), 'yyyy-MM'),\n    ImpactClassification = iif(isempty(ImpactType), 'Unclassified', ImpactType),\n    IsServiceAvailability = ImpactType =~ 'ServiceAvailability'\n| extend CalculationDecision = case(\n    isempty(ImpactType), 'Excluded: unclassified impactType',\n    not(IsServiceAvailability), 'Excluded: impactType is not ServiceAvailability',\n    ServiceCategory == 'OTHER', 'Excluded: unsupported service category',\n    MatchingResources == 0, 'Excluded: no matching current resource in region',\n    'Included in SLA report'\n)\n| project\n    ReportMonth,\n    TrackingId,\n    Title,\n    AzureService,\n    Region,\n    ServiceCategory,\n    ImpactClassification,\n    IncidentStart,\n    IncidentEnd,\n    Status,\n    CalculationDecision,\n    MatchingResources,\n    SubscriptionIds,\n    link\n| order by IncidentStart desc, TrackingId asc",
         "size": 0,
         "showExportToExcel": true,
         "queryType": 1,
@@ -325,6 +376,13 @@
         "visualization": "table",
         "gridSettings": {
           "formatters": [
+            {
+              "columnMatch": "ReportMonth",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "14ch"
+              }
+            },
             {
               "columnMatch": "Title",
               "formatter": 5,
@@ -335,29 +393,39 @@
               }
             },
             {
-              "columnMatch": "Service",
+              "columnMatch": "AzureService",
               "formatter": 0,
               "formatOptions": {
-                "customColumnWidthSetting": "28ch"
+                "customColumnWidthSetting": "30ch"
               }
             },
             {
-              "columnMatch": "ImpactStartTime",
+              "columnMatch": "Region",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "20ch"
+              }
+            },
+            {
+              "columnMatch": "ServiceCategory",
+              "formatter": 0,
+              "formatOptions": {
+                "customColumnWidthSetting": "18ch"
+              }
+            },
+            {
+              "columnMatch": "IncidentStart",
               "formatter": 6,
               "formatOptions": {
                 "customColumnWidthSetting": "24ch"
               }
             },
             {
-              "columnMatch": "ImpactMitigationTime",
+              "columnMatch": "IncidentEnd",
               "formatter": 6,
               "formatOptions": {
-                "customColumnWidthSetting": "26ch"
+                "customColumnWidthSetting": "24ch"
               }
-            },
-            {
-              "columnMatch": "subscriptionId",
-              "formatter": 5
             },
             {
               "columnMatch": "link",
@@ -367,88 +435,19 @@
                 "linkLabel": "Open Service Health",
                 "showIcon": true
               }
-            }
-          ],
-          "rowLimit": 10000,
-          "filter": true
-        }
-      },
-      "name": "service-health-events",
-      "styleSettings": {
-        "showBorder": true
-      }
-    },
-    {
-      "type": 1,
-      "content": {
-        "json": "## Current Resource Health\nCurrent platform-reported availability state for resources exposed through `HealthResources`. Resource Health coverage varies by resource type and is strongest for virtual machines."
-      },
-      "name": "resource-health-description"
-    },
-    {
-      "type": 3,
-      "content": {
-        "version": "KqlItem/1.0",
-        "query": "HealthResources\n| where type =~ 'microsoft.resourcehealth/availabilitystatuses'\n| extend ResourceId = tolower(tostring(split(id, '/providers/Microsoft.ResourceHealth/availabilityStatuses/')[0]))\n| extend\n    AvailabilityState = tostring(properties.availabilityState),\n    PreviousState = tostring(properties.previousAvailabilityState),\n    ReasonType = tostring(properties.reasonType),\n    Summary = tostring(properties.summary),\n    OccurredTime = todatetime(properties.occurredTime),\n    ReportedTime = todatetime(properties.reportedTime)\n| join kind=leftouter (\n    Resources\n    | project\n        ResourceId = tolower(id),\n        ResourceName = name,\n        ResourceType = type,\n        ResourceGroup = resourceGroup,\n        Region = location\n) on ResourceId\n| project\n    AvailabilityState,\n    ResourceName,\n    ResourceType,\n    ResourceGroup,\n    Region,\n    PreviousState,\n    ReasonType,\n    OccurredTime,\n    ReportedTime,\n    Summary,\n    ResourceId\n| order by AvailabilityState asc, ResourceName asc",
-        "size": 0,
-        "showExportToExcel": true,
-        "queryType": 1,
-        "resourceType": "microsoft.resourcegraph/resources",
-        "crossComponentResources": [
-          "{Subscriptions}"
-        ],
-        "visualization": "table",
-        "gridSettings": {
-          "formatters": [
-            {
-              "columnMatch": "AvailabilityState",
-              "formatter": 18,
-              "formatOptions": {
-                "thresholdsOptions": "icons",
-                "thresholdsGrid": [
-                  {
-                    "operator": "==",
-                    "thresholdValue": "Unavailable",
-                    "representation": "3",
-                    "text": "{0}{1}"
-                  },
-                  {
-                    "operator": "==",
-                    "thresholdValue": "Degraded",
-                    "representation": "2",
-                    "text": "{0}{1}"
-                  },
-                  {
-                    "operator": "Default",
-                    "thresholdValue": null,
-                    "representation": "success",
-                    "text": "{0}{1}"
-                  }
-                ],
-                "customColumnWidthSetting": "18ch"
-              }
             },
             {
-              "columnMatch": "ResourceName",
+              "columnMatch": "ImpactClassification",
               "formatter": 0,
               "formatOptions": {
-                "customColumnWidthSetting": "28ch"
+                "customColumnWidthSetting": "22ch"
               }
             },
             {
-              "columnMatch": "ResourceType",
+              "columnMatch": "CalculationDecision",
               "formatter": 0,
               "formatOptions": {
-                "customColumnWidthSetting": "35ch"
-              }
-            },
-            {
-              "columnMatch": "ResourceId",
-              "formatter": 13,
-              "formatOptions": {
-                "linkTarget": "Resource",
-                "linkIsContextBlade": true,
-                "showIcon": true
+                "customColumnWidthSetting": "48ch"
               }
             }
           ],
@@ -456,7 +455,7 @@
           "filter": true
         }
       },
-      "name": "current-resource-health",
+      "name": "all-service-health-issues",
       "styleSettings": {
         "showBorder": true
       }
@@ -464,7 +463,7 @@
     {
       "type": 1,
       "content": {
-        "json": "---\n### Reporting notes\n- Call the matrix **Estimated Azure platform availability based on published Service Health incidents**.\n- Do not present it as an official contractual SLA or end-to-end application availability.\n- For workload availability, SLO, or SLA monitoring, configure Azure Monitor observability per workload and use this report only as supporting platform-incident context. Follow the [Azure Well-Architected Framework](https://learn.microsoft.com/en-us/azure/well-architected/), [monitoring-system design guidance](https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/observability), and [monitoring and diagnostics best practices](https://learn.microsoft.com/en-us/azure/architecture/best-practices/monitoring).\n- For reporting beyond the rolling 90-day direct-query window, configure `ServiceHealth` and `ResourceHealth` Activity Log export before records age out and use Log Analytics-backed queries, as described above.\n- Validate the Azure service-name mapping against the services returned in your tenant before external distribution."
+        "json": "---\n### Reporting assumptions\n- Call this result **Estimated Azure platform availability based on published Service Health incidents**.\n- The SLA report counts only `ServiceIssue` events classified as `ServiceAvailability`. Empty and other impact types are review-only and never affect the estimate.\n- Overlapping counted incident windows are merged before availability is calculated.\n- Resource-presence gating uses current inventory in the selected subscriptions, not historical inventory.\n- Services outside Compute, SQL Database, Storage, and Web Apps appear in the all-issues table but are not included in the availability matrix.\n- The previous completed month is the default. Current-month results are partial, and the oldest selectable month can be incomplete near the rolling 90-day history boundary. Validate source completeness and service-name mappings before external distribution."
       },
       "name": "reporting-notes"
     }
